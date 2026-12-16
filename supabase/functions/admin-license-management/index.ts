@@ -161,6 +161,14 @@ Deno.serve(async req => {
       if (maxDevices === undefined) return reply({ error: "invalid_device_limit", message: "Cihaz limiti 1 ile 100 arasında tam sayı olmalıdır." }, 400);
       if (expiresAt === undefined) return reply({ error: "invalid_expiry_date", message: "Süre bitiş tarihi geçersiz." }, 400);
       if (notes === undefined) return reply({ error: "invalid_notes", message: "Notlar en fazla 5000 karakter olabilir." }, 400);
+      const status = b.status ?? "active";
+      const maxDevices = parseDeviceLimit(b.max_devices ?? 1);
+      const expiresAt = parseExpiry(b.expires_at ?? null);
+      const notes = parseNotes(b.notes ?? null);
+      if (!LICENSE_STATUSES.has(status)) return reply({ error: "invalid_license_status" }, 400);
+      if (maxDevices === undefined) return reply({ error: "invalid_device_limit", message: "Cihaz limiti 1 ile 100 arasında tam sayı olmalıdır." }, 400);
+      if (expiresAt === undefined) return reply({ error: "invalid_expiry_date", message: "Süre bitiş tarihi geçersiz." }, 400);
+      if (notes === undefined) return reply({ error: "invalid_notes", message: "Notlar en fazla 5000 karakter olabilir." }, 400);
       if (!/^PROPOS-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/.test(key)) {
         return reply({ error: "invalid_license_key", message: "Lisans anahtarı PROPOS-XXXX-XXXX-XXXX-XXXX biçiminde olmalıdır." }, 400);
       }
