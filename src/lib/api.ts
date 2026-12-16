@@ -1,9 +1,21 @@
-import { LicenseStatus, LicenseWithRelations } from './types';
+import { Customer, License, LicenseStatus, LicenseWithRelations } from './types';
 import { supabase } from './supabase';
 import { isExpired } from './utils';
 
-async function adminAction<T = any>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('admin-license-management', { body: { action, ...payload } });
+type AdminResponse = {
+  error?: string;
+  message?: string;
+  [key: string]: unknown;
+};
+
+async function adminAction<T extends AdminResponse = AdminResponse>(
+  action: string,
+  payload: Record<string, unknown> = {},
+): Promise<T> {
+  const { data, error } = await supabase.functions.invoke<AdminResponse>(
+    'admin-license-management',
+    { body: { action, ...payload } },
+  );
   if (error) {
     let message = error.message || 'Supabase bağlantı hatası.';
     const context = (error as unknown as { context?: Response }).context;
@@ -24,43 +36,54 @@ async function adminAction<T = any>(action: string, payload: Record<string, unkn
     throw new Error(message);
   }
   if (data?.error) throw new Error(data.message || data.error);
-  return data as T;
+  return (data || {}) as T;
 }
 
-export async function fetchAdminData(): Promise<{ licenses: LicenseWithRelations[]; customers: any[] }> {
-  const result = await adminAction<{ licenses: LicenseWithRelations[]; customers: any[] }>('list');
+type ListResponse = { licenses?: LicenseWithRelations[]; customers?: Customer[] };
+type DataResponse<T> = { data: T };
+
+export async function fetchAdminData(): Promise<{ licenses: LicenseWithRelations[]; customers: Customer[] }> {
+  const result = await adminAction<ListResponse>('list');
   return { licenses: result.licenses || [], customers: result.customers || [] };
 }
 
 export async function fetchLicenses(): Promise<LicenseWithRelations[]> {
   return (await fetchAdminData()).licenses;
 }
-export async function fetchCustomers() {
+export async function fetchCustomers(): Promise<Customer[]> {
   return (await fetchAdminData()).customers;
 }
-export async function createCustomer(params: { name: string; company_name?: string; email?: string; phone?: string; notes?: string }) {
-  const result = await adminAction<{ data: any }>('create_customer', params);
+export async function createCustomer(params: { name: string; company_name?: string; email?: string; phone?: string; notes?: string }): Promise<Customer> {
+  const result = await adminAction<DataResponse<Customer>>('create_customer', params);
   return result.data;
 }
-export async function updateCustomer(id: string, params: { name?: string; company_name?: string; email?: string; phone?: string; notes?: string }) {
-  const result = await adminAction<{ data: any }>('update_customer', { id, ...params });
+export async function updateCustomer(id: string, params: { name?: string; company_name?: string; email?: string; phone?: string; notes?: string }): Promise<Customer> {
+  const result = await adminAction<DataResponse<Customer>>('update_customer', { id, ...params });
   return result.data;
 }
-export async function createLicense(params: { license_key: string; customer_id: string; status: LicenseStatus; max_devices: number; expires_at: string | null; notes?: string }) {
-  const result = await adminAction<{ data: any }>('create_license', params);
+export async function createLicense(params: { license_key: string; customer_id: string; status: LicenseStatus; max_devices: number; expires_at: string | null; notes?: string }): Promise<License> {
+  const result = await adminAction<DataResponse<License>>('create_license', params);
   return result.data;
 }
-export async function updateLicense(id: string, params: { customer_id?: string; status?: LicenseStatus; max_devices?: number; expires_at?: string | null; notes?: string }) {
-  const result = await adminAction<{ data: any }>('update_license', { id, ...params });
-  return result.data;
+export async function updateLicense(id: string, params: { customer_id?: string; status?: LicenseStatus; max_devices?: number; expires_at?: string | null; notes?: string }): Promise<void> {
+  await adminAction('update_license', { id, ...params });
 }
 export async function rotateLicenseKey(id: string, licenseKey?: string): Promise<{ license_key: string; id: string }> {
-  const result = await adminAction<{ data: { license_key: string; id: string } }>('rotate_license_key', { id, ...(licenseKey ? { license_key: licenseKey } : {}) });
+  const result = await adminAction<DataResponse<{ license_key: string; id: string }>>(
+    'rotate_license_key',
+    { id, ...(licenseKey ? { license_key: licenseKey } : {}) },
+  );
   return result.data;
 }
-export async function deleteLicense(id: string) { await adminAction('delete_license', { id }); }
-export async function deleteDevice(id: string) { await adminAction('delete_device', { id }); }
-export async function toggleDeviceActive(id: string, isActive: boolean) { await adminAction('toggle_device', { id, is_active: isActive }); }
+export async function deleteLicense(id: string): Promise<void> {
+  await adminAction('delete_license', { id });
+}
+export async function deleteDevice(id: string): Promise<void> {
+  await adminAction('delete_device', { id });
+}
+export async function toggleDeviceActive(id: string, isActive: boolean): Promise<void> {
+  await adminAction('toggle_device', { id, is_active: isActive });
+}
 
 export interface DashboardStats {
   totalLicenses: number; activeLicenses: number; expiredLicenses: number; suspendedLicenses: number;
