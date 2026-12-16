@@ -57,3 +57,25 @@ export const STATUS_CONFIG: Record<LicenseStatus, { label: string; color: string
 export function copyToClipboard(text: string): void {
   navigator.clipboard.writeText(text);
 }
+
+export type CsvCell = string | number | boolean | null | undefined;
+
+/**
+ * Download an Excel-friendly UTF-8 CSV. Values are quoted so commas,
+ * semicolons, line breaks and quotes in customer data remain intact.
+ */
+export function downloadCsv(filename: string, headers: string[], rows: CsvCell[][]): void {
+  const escapeCell = (value: CsvCell) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const content = [headers, ...rows]
+    .map(row => row.map(escapeCell).join(';'))
+    .join('\r\n');
+  const blob = new Blob(["\\uFEFF", content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
