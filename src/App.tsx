@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { fetchAdminData, computeStats, deleteLicense } from '@/lib/api';
 import { LicenseWithRelations, Customer, LicenseStatus } from '@/lib/types';
-import { getEffectiveStatus, formatDate, formatRelativeDate } from '@/lib/utils';
+import { downloadCsv, getEffectiveStatus, formatDate, formatRelativeDate } from '@/lib/utils';
 import { StatusBadge } from '@/components/StatusBadge';
 import { CustomerModal } from '@/components/CustomerModal';
 import { LicenseModal } from '@/components/LicenseModal';
@@ -12,7 +12,7 @@ import { useAuth } from '@/lib/useAuth';
 import {
   ShieldCheck, KeyRound, Users, Monitor, Search, Plus, ChevronRight,
   TrendingUp, AlertTriangle, Building2, Trash2, Edit3,
-  ShieldAlert, CheckCircle2, Activity, LogOut,
+  ShieldAlert, CheckCircle2, Activity, LogOut, RefreshCw, Download,
 } from 'lucide-react';
 
 type Tab = 'dashboard' | 'licenses' | 'customers';
@@ -27,11 +27,13 @@ export default function App() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<LicenseStatus | 'all'>('all');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<Date | null>(null);
 
   const [showCustomerModal, setShowCustomerModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [showLicenseModal, setShowLicenseModal] = useState(false);
-  const [editingLicense, setEditingLicense] = useState<LicenseWithRelations['license_key'] extends string ? any : null>(null);
+  const [editingLicense, setEditingLicense] = useState<LicenseWithRelations | null>(null);
   const [detailLicense, setDetailLicense] = useState<LicenseWithRelations | null>(null);
   const [showVerifyTest, setShowVerifyTest] = useState(false);
 
@@ -41,6 +43,7 @@ export default function App() {
       const { licenses: lic, customers: cust } = await fetchAdminData();
       setLicenses(lic);
       setCustomers(cust);
+      setLastRefreshedAt(new Date());
       setDetailLicense(current => current ? (lic.find(item => item.id === current.id) || current) : null);
       setError(null);
     } catch (err) {
@@ -76,6 +79,15 @@ export default function App() {
     return result;
   }, [licenses, search, statusFilter]);
 
+  const filteredCustomers = useMemo(() => {
+    const query = customerSearch.trim().toLocaleLowerCase('tr-TR');
+    if (!query) return customers;
+    return customers.filter(customer =>
+      [customer.name, customer.company_name, customer.email, customer.phone]
+        .some(value => value?.toLocaleLowerCase('tr-TR').includes(query))
+    );
+  }, [customers, customerSearch]);
+
   const handleDeleteLicense = async (id: string, key: string) => {
     if (!confirm(`Bu lisansı silmek istediğinizden emin misiniz?\n\n${key}`)) return;
     try {
@@ -84,6 +96,36 @@ export default function App() {
     } catch (err) {
       alert('Lisans silinemedi.');
     }
+  };
+
+  const handleExportLicenses = () => {
+    const statusLabels: Record<LicenseStatus, string> = {
+      active: 'Aktif', suspended: 'Askıya Alındı', expired: 'Süresi Doldu', cancelled: 'İptal Edildi',
+    };
+    downloadCsv(`pos-lisanslari-${new Date().toISOString().slice(0, 10)}.csv`, [
+      'Lisans Anahtarı (Maskeli)', 'Müşteri', 'İşletme', 'E-posta', 'Telefon', 'Durum',
+      'Aktif Cihaz', 'Maks. Cihaz', 'Düzenlenme', 'Süre Bitişi', 'Son Doğrulama',
+    ], filteredLicenses.map(lic => [
+      lic.license_key.includes('••••') ? lic.license_key : lic.license_key.replace(/^PROPOS-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-/, 'PROPOS-••••-••••-••••-'),
+      lic.customer?.name, lic.customer?.company_name, lic.customer?.email, lic.customer?.phone,
+      statusLabels[getEffectiveStatus(lic.status, lic.expires_at)],
+      lic.devices?.filter(device => device.is_active).length || 0, lic.max_devices,
+      formatDate(lic.issued_at), lic.expires_at ? formatDate(lic.expires_at) : 'Sınırsız',
+      formatDate(lic.last_verified_at),
+    ]));
+  };
+
+  const handleExportCustomers = () => {
+    downloadCsv(`pos-musterileri-${new Date().toISOString().slice(0, 10)}.csv`, [
+      'Müşteri', 'İşletme', 'E-posta', 'Telefon', 'Lisans Sayısı', 'Aktif Cihaz',
+    ], filteredCustomers.map(customer => {
+      const customerLicenses = licenses.filter(lic => lic.customer_id === customer.id);
+      return [
+        customer.name, customer.company_name, customer.email, customer.phone,
+        customerLicenses.length,
+        customerLicenses.reduce((sum, lic) => sum + (lic.devices?.filter(device => device.is_active).length || 0), 0),
+      ];
+    }));
   };
 
   if (auth.loading) {
@@ -114,6 +156,19 @@ export default function App() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <div className="hidden xl:flex flex-col items-end mr-2 text-[11px] text-slate-400">
+                <span>Son yenileme</span>
+                <span>{lastRefreshedAt ? lastRefreshedAt.toLocaleTimeString('tr-TR') : '—'}</span>
+              </div>
+              <button
+                onClick={() => void loadData()}
+                disabled={loading}
+                className="inline-flex items-center justify-center w-9 h-9 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg disabled:opacity-50"
+                title="Verileri yenile"
+                aria-label="Verileri yenile"
+              >
+                <RefreshCw size={17} className={loading ? 'animate-spin' : ''} />
+              </button>
               <button
                 onClick={() => setShowVerifyTest(true)}
                 className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
@@ -140,7 +195,7 @@ export default function App() {
             </div>
           </div>
           {/* Tabs */}
-          <div className="flex items-center gap-1 -mb-px">
+          <div className="flex items-center gap-1 -mb-px overflow-x-auto">
             <TabButton active={tab === 'dashboard'} onClick={() => setTab('dashboard')} icon={<TrendingUp size={16} />}>Genel Bakış</TabButton>
             <TabButton active={tab === 'licenses'} onClick={() => setTab('licenses')} icon={<KeyRound size={16} />}>Lisanslar</TabButton>
             <TabButton active={tab === 'customers'} onClick={() => setTab('customers')} icon={<Users size={16} />}>Müşteriler</TabButton>
@@ -174,12 +229,17 @@ export default function App() {
                 onEdit={(lic) => { setEditingLicense(lic); setShowLicenseModal(true); }}
                 onDelete={handleDeleteLicense}
                 onNewLicense={() => { setEditingLicense(null); setShowLicenseModal(true); }}
+                onExport={handleExportLicenses}
               />
             )}
             {tab === 'customers' && (
               <CustomersTab
-                customers={customers}
+                customers={filteredCustomers}
+                totalCount={customers.length}
                 licenses={licenses}
+                search={customerSearch}
+                setSearch={setCustomerSearch}
+                onExport={handleExportCustomers}
                 onAdd={() => { setEditingCustomer(null); setShowCustomerModal(true); }}
                 onEdit={(c) => { setEditingCustomer(c); setShowCustomerModal(true); }}
               />
@@ -357,7 +417,7 @@ function MiniStat({ label, value, color }: { label: string; value: number; color
 
 function LicensesTab({
   licenses, totalCount, search, setSearch, statusFilter, setStatusFilter,
-  onDetail, onEdit, onDelete, onNewLicense,
+  onDetail, onEdit, onDelete, onNewLicense, onExport,
 }: {
   licenses: LicenseWithRelations[];
   totalCount: number;
@@ -366,9 +426,10 @@ function LicensesTab({
   statusFilter: LicenseStatus | 'all';
   setStatusFilter: (s: LicenseStatus | 'all') => void;
   onDetail: (l: LicenseWithRelations) => void;
-  onEdit: (l: any) => void;
+  onEdit: (l: LicenseWithRelations) => void;
   onDelete: (id: string, key: string) => void;
   onNewLicense: () => void;
+  onExport: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -396,9 +457,15 @@ function LicensesTab({
             <option value="cancelled">İptal Edildi</option>
           </select>
         </div>
-        <button onClick={onNewLicense} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
-          <Plus size={16} /> Yeni Lisans
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="hidden md:inline text-xs text-slate-500 mr-1">{licenses.length} / {totalCount} lisans</span>
+          <button onClick={onExport} disabled={licenses.length === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-50">
+            <Download size={16} /> CSV
+          </button>
+          <button onClick={onNewLicense} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
+            <Plus size={16} /> Yeni Lisans
+          </button>
+        </div>
       </div>
 
       {/* Table */}
@@ -492,10 +559,14 @@ function LicensesTab({
 // ============ Customers Tab ============
 
 function CustomersTab({
-  customers, licenses, onAdd, onEdit,
+  customers, totalCount, licenses, search, setSearch, onExport, onAdd, onEdit,
 }: {
   customers: Customer[];
+  totalCount: number;
   licenses: LicenseWithRelations[];
+  search: string;
+  setSearch: (value: string) => void;
+  onExport: () => void;
   onAdd: () => void;
   onEdit: (c: Customer) => void;
 }) {
@@ -507,17 +578,29 @@ function CustomersTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">{customers.length} müşteri</p>
-        <button onClick={onAdd} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
-          <Plus size={16} /> Yeni Müşteri
-        </button>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-1 items-center gap-3">
+          <div className="relative w-full max-w-md">
+            <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={search} onChange={event => setSearch(event.target.value)}
+              placeholder="Müşteri, işletme, e-posta veya telefon ara..." className="input-base pl-10" />
+          </div>
+          <span className="whitespace-nowrap text-xs text-slate-500">{customers.length} / {totalCount} müşteri</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={onExport} disabled={customers.length === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-50">
+            <Download size={16} /> CSV
+          </button>
+          <button onClick={onAdd} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
+            <Plus size={16} /> Yeni Müşteri
+          </button>
+        </div>
       </div>
 
       {customers.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-xl border border-slate-200">
           <Users size={32} className="mx-auto text-slate-300 mb-3" />
-          <p className="text-sm text-slate-400 mb-4">Henüz müşteri eklenmedi</p>
+          <p className="text-sm text-slate-400 mb-4">{totalCount === 0 ? "Henüz müşteri eklenmedi" : "Aramanızla eşleşen müşteri bulunamadı"}</p>
           <button onClick={onAdd} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors">
             <Plus size={16} /> İlk Müşteriyi Ekle
           </button>
