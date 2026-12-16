@@ -18,7 +18,9 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
   const [rotating, setRotating] = useState(false);
   const [customKey, setCustomKey] = useState('');
   const [rotatedKey, setRotatedKey] = useState<string | null>(null);
-  const [rotateError, setRotateError] = useState<string | null>(null);\n  const [extending, setExtending] = useState(false);\n  const [extendError, setExtendError] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);
+  const [extending, setExtending] = useState(false);
+  const [extendError, setExtendError] = useState<string | null>(null);
 
   useEffect(() => {
     setRotatedKey(null);
