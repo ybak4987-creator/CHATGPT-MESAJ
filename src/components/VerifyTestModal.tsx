@@ -46,7 +46,7 @@ export function VerifyTestModal({ open, onClose }: VerifyTestModalProps) {
       const reasons: Record<string, string> = { license_not_found: 'Lisans bulunamadı.', license_inactive: 'Lisans aktif değil.', license_expired: 'Lisans süresi dolmuş.', device_revoked: 'Bu cihazın erişimi iptal edilmiş.', device_limit_reached: 'Cihaz limiti dolmuş.', verification_failed: 'Doğrulama sırasında sunucu hatası oluştu.', activation_failed: 'Cihaz kaydedilemedi.' };
       const data: VerifyResponse = { valid: !!raw.valid, reason: raw.valid ? 'Lisans geçerli.' : (reasons[raw.code] || 'Lisans doğrulanamadı.'), license_key: licenseKey.trim(), customer_name: raw.customer_name, company_name: raw.business_name, expires_at: raw.expires_at, max_devices: raw.max_devices, active_devices: raw.active_devices, server_time: raw.server_time };
       setResult(data);
-    } catch (err) {
+    } catch {
       setError('Bağlantı hatası — merkez ulaşılamaz durumda.');
     } finally {
       setLoading(false);
