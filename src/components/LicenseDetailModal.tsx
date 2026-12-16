@@ -5,7 +5,7 @@ import { LicenseWithRelations } from '@/lib/types';
 import { STATUS_CONFIG, getEffectiveStatus, formatDate, formatRelativeDate, isExpired } from '@/lib/utils';
 import { StatusBadge } from './StatusBadge';
 import { Monitor, Trash2, Power, User, Building2, Mail, Phone, Calendar, Clock, Key } from 'lucide-react';
-import { deleteDevice, toggleDeviceActive, rotateLicenseKey } from '@/lib/api';
+import { deleteDevice, toggleDeviceActive, rotateLicenseKey, updateLicense } from '@/lib/api';
 
 interface LicenseDetailModalProps {
   open: boolean;
@@ -18,7 +18,7 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
   const [rotating, setRotating] = useState(false);
   const [customKey, setCustomKey] = useState('');
   const [rotatedKey, setRotatedKey] = useState<string | null>(null);
-  const [rotateError, setRotateError] = useState<string | null>(null);
+  const [rotateError, setRotateError] = useState<string | null>(null);\n  const [extending, setExtending] = useState(false);\n  const [extendError, setExtendError] = useState<string | null>(null);
 
   useEffect(() => {
     setRotatedKey(null);
@@ -30,6 +30,26 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
 
   const shownKey = rotatedKey || license.license_key;
   const keyAvailable = !!rotatedKey || (license.license_key_available !== false && !license.license_key.includes('••••'));
+
+  const handleExtend30Days = async () => {
+    if (!license.expires_at || !['active', 'expired'].includes(license.status)) return;
+    const now = new Date();
+    const currentExpiry = new Date(license.expires_at);
+    const base = currentExpiry.getTime() > now.getTime() ? currentExpiry : now;
+    const nextExpiry = new Date(base.getTime() + 30 * 24 * 60 * 60 * 1000);
+    if (!confirm(`Lisans süresi ${nextExpiry.toLocaleDateString('tr-TR')} tarihine kadar 30 gün uzatılacak ve lisans aktif edilecek. Devam edilsin mi?`)) return;
+
+    setExtending(true);
+    setExtendError(null);
+    try {
+      await updateLicense(license.id, { status: 'active', expires_at: nextExpiry.toISOString() });
+      await onRefresh();
+    } catch (err) {
+      setExtendError(err instanceof Error ? err.message : 'Lisans süresi uzatılamadı.');
+    } finally {
+      setExtending(false);
+    }
+  };
 
   const handleRotateKey = async (useCustomKey = false) => {
     const chosenKey = customKey.trim().toUpperCase();
@@ -136,6 +156,18 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
             <span>Bu lisansın süresi dolmuş.</span>
           </div>
         )}
+        {license.expires_at && ['active', 'expired'].includes(license.status) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-slate-800">Lisans süresini uzat</p>
+              <p className="text-xs text-slate-500">Mevcut bitiş tarihine 30 gün ekler; süresi dolmuşsa bugünden başlatır.</p>
+              {extendError && <p className="mt-1 text-xs text-red-600">{extendError}</p>}
+            </div>
+            <button type="button" onClick={handleExtend30Days} disabled={extending} className="btn-secondary whitespace-nowrap">
+              {extending ? 'Uzatılıyor…' : '30 Gün Uzat'}
+            </button>
+          </div>
+        )}
 
         {/* Customer info */}
         <div>
@@ -197,7 +229,7 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <button
-                      onClick={() => handleToggleDevice(device.id, device.is_active)}
+                      onClick={() => handleToggleDevice(device.id, !device.is_active)}
                       className="p-2 rounded-lg text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition-colors"
                       title={device.is_active ? 'Pasifleştir' : 'Aktifleştir'}
                     >
