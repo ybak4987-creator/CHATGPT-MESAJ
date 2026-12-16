@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { CopyButton } from './CopyButton';
 import { LicenseWithRelations } from '@/lib/types';
-import { STATUS_CONFIG, getEffectiveStatus, formatDate, formatRelativeDate, isExpired } from '@/lib/utils';
+import { getEffectiveStatus, formatDate, formatRelativeDate, isExpired } from '@/lib/utils';
 import { StatusBadge } from './StatusBadge';
 import { Monitor, Trash2, Power, User, Building2, Mail, Phone, Calendar, Clock, Key } from 'lucide-react';
 import { deleteDevice, toggleDeviceActive, rotateLicenseKey, updateLicense } from '@/lib/api';
