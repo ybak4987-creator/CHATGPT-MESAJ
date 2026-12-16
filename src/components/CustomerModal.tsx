@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { Customer } from '@/lib/types';
 import { createCustomer, updateCustomer } from '@/lib/api';
@@ -19,6 +19,16 @@ export function CustomerModal({ open, onClose, onSaved, customer }: CustomerModa
   const [notes, setNotes] = useState(customer?.notes || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(customer?.name || '');
+    setCompanyName(customer?.company_name || '');
+    setEmail(customer?.email || '');
+    setPhone(customer?.phone || '');
+    setNotes(customer?.notes || '');
+    setError(null);
+  }, [open, customer]);
 
   const handleSave = async () => {
     if (!name.trim()) {
