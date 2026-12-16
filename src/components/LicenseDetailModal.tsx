@@ -85,7 +85,7 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
     try {
       await deleteDevice(deviceId);
       onRefresh();
-    } catch (err) {
+    } catch {
       alert('Cihaz silinemedi.');
     }
   };
@@ -94,7 +94,7 @@ export function LicenseDetailModal({ open, onClose, license, onRefresh }: Licens
     try {
       await toggleDeviceActive(deviceId, isActive);
       onRefresh();
-    } catch (err) {
+    } catch {
       alert('Cihaz durumu değiştirilemedi.');
     }
   };
