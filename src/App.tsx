@@ -93,7 +93,7 @@ export default function App() {
     try {
       await deleteLicense(id);
       await loadData();
-    } catch (err) {
+    } catch {
       alert('Lisans silinemedi.');
     }
   };
@@ -497,7 +497,6 @@ function LicensesTab({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {licenses.map((lic) => {
-                  const eff = getEffectiveStatus(lic.status, lic.expires_at);
                   const activeDevices = lic.devices?.filter(d => d.is_active).length || 0;
                   return (
                     <tr key={lic.id} className="hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => onDetail(lic)}>
