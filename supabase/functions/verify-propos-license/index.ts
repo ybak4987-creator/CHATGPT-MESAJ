@@ -66,11 +66,16 @@ Deno.serve(async (req: Request) => {
       });
       if (error) return json({ valid: false, code: "activation_failed" }, 500);
     }
+    const verifiedAt = new Date().toISOString();
     const { error: updateError } = await supabase.from("propos_licenses")
-      .update({ last_verified_at: new Date().toISOString() }).eq("id", license.id);
+      .update({ last_verified_at: verifiedAt }).eq("id", license.id);
     if (updateError) return json({ valid: false, code: "verification_failed" }, 500);
+    const { count: activeDevices, error: activeCountError } = await supabase.from("propos_license_devices")
+      .select("id", { count: "exact", head: true }).eq("license_id", license.id).is("revoked_at", null);
+    if (activeCountError) return json({ valid: false, code: "verification_failed" }, 500);
     return json({ valid: true, customer_name: license.customer_name, business_name: license.business_name,
-      expires_at: license.expires_at, max_devices: license.max_devices });
+      expires_at: license.expires_at, max_devices: license.max_devices,
+      active_devices: activeDevices ?? 0, server_time: verifiedAt });
   } catch {
     return json({ valid: false, code: "invalid_request" }, 400);
   }

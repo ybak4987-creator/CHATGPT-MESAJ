@@ -18,6 +18,22 @@ function newKey() {
   const part = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => alphabet[b % alphabet.length]).join("");
   return `PROPOS-${part()}-${part()}-${part()}-${part()}`;
 }
+const LICENSE_STATUSES = new Set(["active", "suspended", "expired", "cancelled"]);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function parseExpiry(value: unknown): string | null | undefined {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return undefined;
+  return new Date(value).toISOString();
+}
+function parseDeviceLimit(value: unknown): number | undefined {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= 100 ? number : undefined;
+}
+function parseNotes(value: unknown): string | null | undefined {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > 5000) return undefined;
+  return value.trim() || null;
+}
 function toHex(bytes: Uint8Array) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -137,15 +153,23 @@ Deno.serve(async req => {
       if (ce) throw ce;
       const rawKey = typeof b.license_key === "string" ? b.license_key : newKey();
       const key = rawKey.trim().toUpperCase();
+      const status = b.status ?? "active";
+      const maxDevices = parseDeviceLimit(b.max_devices ?? 1);
+      const expiresAt = parseExpiry(b.expires_at ?? null);
+      const notes = parseNotes(b.notes ?? null);
+      if (!LICENSE_STATUSES.has(status)) return reply({ error: "invalid_license_status" }, 400);
+      if (maxDevices === undefined) return reply({ error: "invalid_device_limit", message: "Cihaz limiti 1 ile 100 arasında tam sayı olmalıdır." }, 400);
+      if (expiresAt === undefined) return reply({ error: "invalid_expiry_date", message: "Süre bitiş tarihi geçersiz." }, 400);
+      if (notes === undefined) return reply({ error: "invalid_notes", message: "Notlar en fazla 5000 karakter olabilir." }, 400);
       if (!/^PROPOS-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}$/.test(key)) {
         return reply({ error: "invalid_license_key", message: "Lisans anahtarı PROPOS-XXXX-XXXX-XXXX-XXXX biçiminde olmalıdır." }, 400);
       }
       const { data, error } = await db.from("propos_licenses").insert({
         customer_id: c.id, customer_name: c.name, business_name: c.company_name,
         license_key_hash: await hashKey(key), license_key_ciphertext: await encryptKey(key),
-        license_key_hint: "PROPOS-••••-••••-" + key.slice(-4), status: b.status || "active",
-        max_devices: Math.max(1, Math.min(100, Number(b.max_devices) || 1)),
-        expires_at: b.expires_at || null, notes: b.notes || null,
+        license_key_hint: "PROPOS-••••-••••-" + key.slice(-4), status,
+        max_devices: maxDevices,
+        expires_at: expiresAt, notes,
       }).select().single();
       if (error) throw error;
       return reply({ data: {
@@ -174,19 +198,45 @@ Deno.serve(async req => {
       } });
     }
     if (action === "update_license") {
+      const id = String(b.id || "");
+      if (!UUID_PATTERN.test(id)) return reply({ error: "invalid_license_id" }, 400);
       const patch: Record<string, unknown> = {};
-      for (const k of ["status", "max_devices", "expires_at", "notes", "customer_id"] as const) {
-        if (b[k] !== undefined) patch[k] = b[k];
+      if (b.status !== undefined) {
+        if (typeof b.status !== "string" || !LICENSE_STATUSES.has(b.status)) {
+          return reply({ error: "invalid_license_status" }, 400);
+        }
+        patch.status = b.status;
       }
-      if (b.customer_id) {
+      if (b.max_devices !== undefined) {
+        const maxDevices = parseDeviceLimit(b.max_devices);
+        if (maxDevices === undefined) return reply({ error: "invalid_device_limit", message: "Cihaz limiti 1 ile 100 arasında tam sayı olmalıdır." }, 400);
+        patch.max_devices = maxDevices;
+      }
+      if (b.expires_at !== undefined) {
+        const expiresAt = parseExpiry(b.expires_at);
+        if (expiresAt === undefined) return reply({ error: "invalid_expiry_date", message: "Süre bitiş tarihi geçersiz." }, 400);
+        patch.expires_at = expiresAt;
+      }
+      if (b.notes !== undefined) {
+        const notes = parseNotes(b.notes);
+        if (notes === undefined) return reply({ error: "invalid_notes", message: "Notlar en fazla 5000 karakter olabilir." }, 400);
+        patch.notes = notes;
+      }
+      if (b.customer_id !== undefined) {
+        if (typeof b.customer_id !== "string" || !UUID_PATTERN.test(b.customer_id)) {
+          return reply({ error: "invalid_customer_id" }, 400);
+        }
         const { data: c, error } = await db.from("propos_license_customers")
           .select("name,company_name").eq("id", b.customer_id).single();
         if (error) throw error;
+        patch.customer_id = b.customer_id;
         patch.customer_name = c.name;
         patch.business_name = c.company_name;
       }
+      if (Object.keys(patch).length === 0) return reply({ error: "empty_update" }, 400);
       patch.updated_at = new Date().toISOString();
-      const { data, error } = await db.from("propos_licenses").update(patch).eq("id", b.id).select().single();
+      const { data, error } = await db.from("propos_licenses").update(patch).eq("id", id)
+        .select("id,customer_id,status,max_devices,expires_at,notes,created_at,updated_at").single();
       if (error) throw error;
       return reply({ data });
     }
@@ -196,12 +246,31 @@ Deno.serve(async req => {
       return reply({ ok: true });
     }
     if (action === "toggle_device") {
-      const { data: d, error: de } = await db.from("propos_license_devices").select("revoked_at").eq("id", b.id).single();
+      const id = String(b.id || "");
+      if (!UUID_PATTERN.test(id) || typeof b.is_active !== "boolean") {
+        return reply({ error: "invalid_device_action" }, 400);
+      }
+      const { data: d, error: de } = await db.from("propos_license_devices")
+        .select("id,license_id,revoked_at").eq("id", id).single();
       if (de) throw de;
+      if (b.is_active) {
+        const { data: license, error: le } = await db.from("propos_licenses")
+          .select("status,expires_at,max_devices").eq("id", d.license_id).single();
+        if (le) throw le;
+        if (license.status !== "active" || (license.expires_at && new Date(license.expires_at).getTime() < Date.now())) {
+          return reply({ error: "license_not_eligible", message: "Bu lisans aktif olmadığı veya süresi dolduğu için cihaz etkinleştirilemez." }, 409);
+        }
+        const { count, error: countError } = await db.from("propos_license_devices")
+          .select("id", { count: "exact", head: true }).eq("license_id", d.license_id).is("revoked_at", null);
+        if (countError) throw countError;
+        if (d.revoked_at && (count ?? 0) >= license.max_devices) {
+          return reply({ error: "device_limit_reached", message: "Lisansın aktif cihaz limiti dolu." }, 409);
+        }
+      }
       const { error } = await db.from("propos_license_devices")
-        .update(d.revoked_at ? { revoked_at: null } : { revoked_at: new Date().toISOString() }).eq("id", b.id);
+        .update({ revoked_at: b.is_active ? null : new Date().toISOString() }).eq("id", id);
       if (error) throw error;
-      return reply({ ok: true });
+      return reply({ ok: true, is_active: b.is_active });
     }
     if (action === "delete_device") {
       const { error } = await db.from("propos_license_devices").delete().eq("id", b.id);
