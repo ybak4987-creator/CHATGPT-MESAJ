@@ -40,7 +40,7 @@ export function LoginScreen({ auth }: { auth: ReturnType<typeof useAuth> }) {
           <div className="flex items-center justify-center w-14 h-14 bg-slate-900 text-white rounded-2xl mb-4 shadow-lg shadow-slate-900/20">
             <ShieldCheck size={28} />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">ProPOS Lisans Merkezi</h1>
+          <h1 className="text-xl font-bold text-slate-900">MEYUBA Lisans Merkezi</h1>
           <p className="text-sm text-slate-500 mt-1">Yönetici girişi</p>
         </div>
 

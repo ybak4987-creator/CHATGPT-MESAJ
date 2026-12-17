@@ -1,0 +1,30 @@
+name: License manager validation
+
+on:
+  push:
+    branches:
+      - simplify-license-panel
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Kaynak kodunu indir
+        uses: actions/checkout@v4
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Bağımlılıkları kur
+        run: npm ci
+      - name: TypeScript kontrolü
+        run: npm run typecheck
+      - name: Üretim derlemesi
+        run: npm run build

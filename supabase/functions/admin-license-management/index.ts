@@ -131,6 +131,32 @@ Deno.serve(async req => {
       }
       return reply({ data });
     }
+    if (action === "delete_customer") {
+      const id = String(b.id || "").trim();
+      if (!id) return reply({ error: "customer_id_required", message: "Müşteri kimliği gerekli." }, 400);
+
+      const { count, error: countError } = await db.from("propos_licenses")
+        .select("id", { count: "exact", head: true })
+        .eq("customer_id", id);
+      if (countError) throw countError;
+      if ((count || 0) > 0) {
+        return reply({
+          error: "customer_has_licenses",
+          message: `Bu müşteriye bağlı ${count} lisans var. Önce bu lisansları başka müşteriye aktarın veya silin.`,
+        }, 409);
+      }
+
+      const { data: deleted, error } = await db.from("propos_license_customers")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!deleted) {
+        return reply({ error: "customer_not_found", message: "Müşteri bulunamadı." }, 404);
+      }
+      return reply({ ok: true });
+    }
     if (action === "create_license") {
       const { data: c, error: ce } = await db.from("propos_license_customers")
         .select("id,name,company_name").eq("id", b.customer_id).single();
