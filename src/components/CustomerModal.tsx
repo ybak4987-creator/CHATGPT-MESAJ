@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { Customer } from '@/lib/types';
 import { createCustomer, updateCustomer } from '@/lib/api';
@@ -12,13 +12,23 @@ interface CustomerModalProps {
 
 export function CustomerModal({ open, onClose, onSaved, customer }: CustomerModalProps) {
   const isEdit = !!customer;
-  const [name, setName] = useState(customer?.name || '');
-  const [companyName, setCompanyName] = useState(customer?.company_name || '');
-  const [email, setEmail] = useState(customer?.email || '');
-  const [phone, setPhone] = useState(customer?.phone || '');
-  const [notes, setNotes] = useState(customer?.notes || '');
+  const [name, setName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(customer?.name || '');
+    setCompanyName(customer?.company_name || '');
+    setEmail(customer?.email || '');
+    setPhone(customer?.phone || '');
+    setNotes(customer?.notes || '');
+    setError(null);
+  }, [open, customer]);
 
   const handleSave = async () => {
     if (!name.trim()) {
