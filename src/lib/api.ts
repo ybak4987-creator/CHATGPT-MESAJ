@@ -46,6 +46,9 @@ export async function updateCustomer(id: string, params: { name?: string; compan
   const result = await adminAction<{ data: any }>('update_customer', { id, ...params });
   return result.data;
 }
+export async function deleteCustomer(id: string) {
+  await adminAction('delete_customer', { id });
+}
 export async function createLicense(params: { license_key: string; customer_id: string; status: LicenseStatus; max_devices: number; expires_at: string | null; notes?: string }) {
   const result = await adminAction<{ data: any }>('create_license', params);
   return result.data;
