@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { fetchAdminData, computeStats, deleteLicense } from '@/lib/api';
+import { fetchAdminData, computeStats, deleteLicense, deleteCustomer } from '@/lib/api';
 import { LicenseWithRelations, Customer, LicenseStatus } from '@/lib/types';
 import { getEffectiveStatus, formatDate, formatRelativeDate } from '@/lib/utils';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -83,6 +83,24 @@ export default function App() {
       await loadData();
     } catch (err) {
       alert('Lisans silinemedi.');
+    }
+  };
+
+  const handleDeleteCustomer = async (customer: Customer) => {
+    const linkedLicenses = licenses.filter(license => license.customer_id === customer.id).length;
+    if (linkedLicenses > 0) {
+      setError(`"${customer.company_name || customer.name}" müşterisine bağlı ${linkedLicenses} lisans var. Önce lisansları başka müşteriye aktarın veya silin.`);
+      return;
+    }
+
+    const customerLabel = customer.company_name || customer.name;
+    if (!window.confirm(`"${customerLabel}" müşterisini kalıcı olarak silmek istiyor musunuz? Bu işlem geri alınamaz.`)) return;
+
+    try {
+      await deleteCustomer(customer.id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? `Müşteri silinemedi: ${err.message}` : 'Müşteri silinemedi.');
     }
   };
 
@@ -182,6 +200,7 @@ export default function App() {
                 licenses={licenses}
                 onAdd={() => { setEditingCustomer(null); setShowCustomerModal(true); }}
                 onEdit={(c) => { setEditingCustomer(c); setShowCustomerModal(true); }}
+                onDelete={handleDeleteCustomer}
               />
             )}
           </>
@@ -492,12 +511,13 @@ function LicensesTab({
 // ============ Customers Tab ============
 
 function CustomersTab({
-  customers, licenses, onAdd, onEdit,
+  customers, licenses, onAdd, onEdit, onDelete,
 }: {
   customers: Customer[];
   licenses: LicenseWithRelations[];
   onAdd: () => void;
   onEdit: (c: Customer) => void;
+  onDelete: (customer: Customer) => void;
 }) {
   const getCustomerLicenseCount = (customerId: string) =>
     licenses.filter(l => l.customer_id === customerId).length;
@@ -536,17 +556,35 @@ function CustomersTab({
                     {c.company_name && <p className="text-xs text-slate-500 truncate">{c.company_name}</p>}
                   </div>
                 </div>
-                <button
-                  onClick={() => onEdit(c)}
-                  className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors flex-shrink-0"
-                >
-                  <Edit3 size={16} />
-                </button>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(c)}
+                    className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                    aria-label="Müşteriyi düzenle"
+                    title="Müşteriyi düzenle"
+                  >
+                    <Edit3 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(c)}
+                    disabled={getCustomerLicenseCount(c.id) > 0}
+                    className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                    aria-label="Müşteriyi sil"
+                    title={getCustomerLicenseCount(c.id) > 0 ? "Lisansı bulunan müşteri silinemez" : "Müşteriyi sil"}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
               <div className="space-y-1.5 text-sm text-slate-600">
                 {c.email && <p className="truncate">{c.email}</p>}
                 {c.phone && <p>{c.phone}</p>}
               </div>
+              {getCustomerLicenseCount(c.id) > 0 && (
+                <p className="text-[11px] text-amber-700 mt-2">Lisansı bulunan müşteri silinemez.</p>
+              )}
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-4 text-xs">
                 <span className="text-slate-500">
                   <KeyRound size={12} className="inline mr-1 text-slate-400" />
