@@ -162,9 +162,9 @@ export function LicenseModal({ open, onClose, onSaved, customers, license }: Lic
           <select
             value={customerChoice}
             onChange={event => setCustomerChoice(event.target.value)}
-            disabled={isEdit}
             className="input-base"
           >
+            <option value="">Müşteri seçin...</option>
             {customers.map(customer => (
               <option key={customer.id} value={customer.id}>
                 {customer.company_name ? customer.company_name + ' — ' + customer.name : customer.name}
