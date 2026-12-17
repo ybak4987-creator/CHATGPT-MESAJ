@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchAdminData, computeStats } from '@/lib/api';
+import { fetchAdminData, computeStats, deleteCustomer } from '@/lib/api';
 import { Customer, LicenseStatus, LicenseWithRelations } from '@/lib/types';
 import { formatDate, formatRelativeDate, getEffectiveStatus } from '@/lib/utils';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -11,7 +11,7 @@ import { LoginScreen } from '@/components/LoginScreen';
 import { useAuth } from '@/lib/useAuth';
 import {
   AlertTriangle, Building2, CheckCircle2, Edit3, KeyRound, LogOut,
-  Monitor, Plus, Search, ShieldAlert, ShieldCheck, Users,
+  Monitor, Plus, Search, ShieldAlert, ShieldCheck, Trash2, Users,
 } from 'lucide-react';
 
 type Tab = 'licenses' | 'customers';
@@ -47,6 +47,24 @@ export default function App() {
         : 'Veriler yüklenemedi: ' + message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDeleteCustomer = async (customer: Customer) => {
+    const linkedLicenses = licenses.filter(license => license.customer_id === customer.id).length;
+    if (linkedLicenses > 0) {
+      setError(`"${customer.company_name || customer.name}" müşterisine bağlı ${linkedLicenses} lisans var. Önce lisansları başka müşteriye aktarın veya silin.`);
+      return;
+    }
+
+    const customerLabel = customer.company_name || customer.name;
+    if (!window.confirm(`"${customerLabel}" müşterisini kalıcı olarak silmek istiyor musunuz? Bu işlem geri alınamaz.`)) return;
+
+    try {
+      await deleteCustomer(customer.id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? `Müşteri silinemedi: ${err.message}` : 'Müşteri silinemedi.');
     }
   };
 
@@ -167,6 +185,7 @@ export default function App() {
             licenses={licenses}
             onAdd={() => { setEditingCustomer(null); setShowCustomerModal(true); }}
             onEdit={customer => { setEditingCustomer(customer); setShowCustomerModal(true); }}
+            onDelete={handleDeleteCustomer}
           />
         )}
       </main>
@@ -361,12 +380,13 @@ function SummaryCard({ label, value, icon }: { label: string; value: number; ico
 }
 
 function CustomersTab({
-  customers, licenses, onAdd, onEdit,
+  customers, licenses, onAdd, onEdit, onDelete,
 }: {
   customers: Customer[];
   licenses: LicenseWithRelations[];
   onAdd: () => void;
   onEdit: (customer: Customer) => void;
+  onDelete: (customer: Customer) => void;
 }) {
   const licenseCount = (customerId: string) => licenses.filter(item => item.customer_id === customerId).length;
   const deviceCount = (customerId: string) => licenses
@@ -404,17 +424,33 @@ function CustomersTab({
                     {customer.company_name && <p className="text-xs text-slate-500 truncate">{customer.name}</p>}
                   </div>
                 </div>
-                <button
-                  onClick={() => onEdit(customer)}
-                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
-                  aria-label="Müşteriyi düzenle"
-                  title="Müşteriyi düzenle"
-                >
-                  <Edit3 size={16} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(customer)}
+                    className="p-2 rounded-lg text-slate-500 hover:bg-slate-100"
+                    aria-label="Müşteriyi düzenle"
+                    title="Müşteriyi düzenle"
+                  >
+                    <Edit3 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(customer)}
+                    disabled={licenseCount(customer.id) > 0}
+                    className="p-2 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500"
+                    aria-label="Müşteriyi sil"
+                    title={licenseCount(customer.id) > 0 ? "Lisansı bulunan müşteri silinemez" : "Müşteriyi sil"}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
               </div>
               {customer.phone && <p className="text-sm text-slate-600 mt-3">{customer.phone}</p>}
               {customer.email && <p className="text-xs text-slate-500 mt-1 truncate">{customer.email}</p>}
+              {licenseCount(customer.id) > 0 && (
+                <p className="text-[11px] text-amber-700 mt-2">Lisansı bulunan müşteri silinemez.</p>
+              )}
               <div className="border-t border-slate-100 mt-4 pt-3 flex gap-5 text-xs text-slate-500">
                 <span><KeyRound size={13} className="inline mr-1" />{licenseCount(customer.id)} lisans</span>
                 <span><Monitor size={13} className="inline mr-1" />{deviceCount(customer.id)} cihaz</span>
